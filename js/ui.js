@@ -1,4 +1,4 @@
-import { keyDate, dayKey, addDays, fromKg } from './logic.js';
+import { keyDate, dayKey, addDays, fromKg, timeText } from './logic.js';
 
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const fmt = o => new Intl.DateTimeFormat('en-GB', o);
@@ -8,7 +8,8 @@ export const shortDate = k => (k.slice(0, 4) === dayKey().slice(0, 4) ? SHORT : 
 export const listDate = k => k === dayKey() ? 'Today' : k === addDays(dayKey(), -1) ? 'Yesterday'
   : k.slice(0, 4) === dayKey().slice(0, 4) ? WEEK.format(keyDate(k)).replace(',', '') : YEAR.format(keyDate(k));
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-export const setText = (s, unit) => [s.w ? `${fromKg(s.w, unit)} ${unit}` : '', s.r != null ? plural(s.r, 'rep') : ''].filter(Boolean).join(', ') || 'no numbers entered';
+export const repText = (r, timed) => timed ? timeText(r) : plural(r, 'rep');
+export const setText = (s, unit, timed) => [s.w ? `${fromKg(s.w, unit)} ${unit}` : '', s.r != null ? repText(s.r, timed) : ''].filter(Boolean).join(', ') || 'no numbers entered';
 
 export const icon = {
   tick: '<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8l5 6L18 2" fill="none" stroke="currentColor" stroke-width="3"/></svg>',
@@ -32,8 +33,14 @@ export function choose({ title, body = '', options, cancel = 'Cancel' }) {
     ${options.map(o => `<button class="btn ${o.kind || 'plain'}" value="${o.value}">${esc(o.label)}</button>`).join('')}
     <button class="btn plain" value="">${esc(cancel)}</button></form>`;
   document.body.append(d);
-  d.addEventListener('click', e => { if (e.target === d) d.close(''); });
   d.showModal();
-  return new Promise(ok => d.addEventListener('close', () => { d.remove(); ok(d.returnValue || null); }));
+  // Acts on the tap itself. The close event can arrive late when the screen isn't being drawn.
+  return new Promise(ok => {
+    const done = v => { if (d.open) d.close(); d.remove(); ok(v || null); };
+    d.addEventListener('submit', e => { e.preventDefault(); done(e.submitter?.value); });
+    d.addEventListener('click', e => { if (e.target === d) done(); });
+    d.addEventListener('cancel', e => { e.preventDefault(); done(); });
+    d.addEventListener('close', () => done());
+  });
 }
 export const confirmBox = (title, body, yes, kind = 'main') => choose({ title, body, options: [{ value: 'yes', label: yes, kind }] }).then(v => v === 'yes');

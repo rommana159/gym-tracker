@@ -1,5 +1,5 @@
 import { S, active, byId, startWorkout, addItem, saveWorkout, deleteWorkout, saveExercise, removeExercise, newId } from './state.js';
-import { MUSCLES, HELPER, countSets, needs, lastSets, counted, cleanWorkout, parseNum, toKg, fromKg, search, dayKey } from './logic.js';
+import { MUSCLES, HELPER, countSets, needs, lastSets, counted, cleanWorkout, parseNum, parseTime, toKg, fromKg, search, dayKey } from './logic.js';
 import { esc, longDate, listDate, setText, plural, icon, backLink, toast, choose, confirmBox } from './ui.js';
 
 const names = w => w.items.map(i => S.ex.get(i.ex)?.name || 'Deleted exercise');
@@ -35,15 +35,16 @@ function home(el, render) {
 function editor(el, w, render) {
   const live = w.end === null, unit = S.settings.unit, today = dayKey();
   const label = (s, k, sets) => s.warm ? 'W' : sets.slice(0, k + 1).filter(x => !x.warm).length;
+  const timed = i => !!S.ex.get(w.items[i].ex)?.timed;
   const setRow = (i, k, s, sets) => `<div class="set ${s.done ? 'done' : ''}" data-i="${i}" data-k="${k}">
     <button class="no" data-do="warm" aria-pressed="${s.warm}" aria-label="Set ${k + 1}, ${s.warm ? 'warm-up' : 'working set'}. Tap to change">${label(s, k, sets)}</button>
     <label class="f"><input data-f="w" inputmode="decimal" autocomplete="off" value="${fromKg(s.w, unit) ?? ''}" aria-label="Weight, set ${k + 1}"><small>${unit}</small></label>
-    <label class="f"><input data-f="r" inputmode="numeric" autocomplete="off" value="${s.r ?? ''}" aria-label="Reps, set ${k + 1}"><small>reps</small></label>
+    <label class="f"><input data-f="r" inputmode="numeric" autocomplete="off" value="${s.r ?? ''}" aria-label="${timed(i) ? 'Seconds' : 'Reps'}, set ${k + 1}"><small>${timed(i) ? 'sec' : 'reps'}</small></label>
     <button class="ck" data-do="tick" aria-pressed="${s.done}" aria-label="Set ${k + 1} done">${icon.tick}</button></div>`;
   const item = (it, i) => {
     const e = S.ex.get(it.ex), last = lastSets(S.workouts, it.ex, w);
     return `<section class="ex"><header><div><h2>${esc(e?.name || 'Deleted exercise')}</h2>
-      <p class="sub">${last ? `Last time: ${setText(last.sets[0], unit)}, ${plural(last.sets.length, 'set')}` : e ? `Works ${[e.p, ...e.s].map(m => MUSCLES[m].toLowerCase()).join(', ')}` : ''}</p></div>
+      <p class="sub">${last ? `Last time: ${setText(last.sets[0], unit, timed(i))}, ${plural(last.sets.length, 'set')}` : e ? `Works ${[e.p, ...e.s].map(m => MUSCLES[m].toLowerCase()).join(', ')}` : ''}</p></div>
       <button class="dots" data-do="item" data-i="${i}" aria-label="Options for ${esc(e?.name || 'exercise')}">${icon.more}</button></header>
       ${it.sets.map((s, k) => setRow(i, k, s, it.sets)).join('')}
       <div class="links"><button class="link" data-do="addset" data-i="${i}">Add set</button>${it.sets.length > 1 ? `<button class="link quiet" data-do="dropset" data-i="${i}">Remove last set</button>` : ''}</div></section>`;
@@ -73,9 +74,9 @@ function editor(el, w, render) {
     }
     const f = e.target.dataset.f; if (!f) return;
     const { i, k } = at(e.target), sets = w.items[i].sets, s = sets[k], old = s[f];
-    const v = e.target.value.trim() === '' ? null : parseNum(e.target.value, f === 'r');
+    const v = e.target.value.trim() === '' ? null : f === 'r' && timed(i) ? parseTime(e.target.value) : parseNum(e.target.value, f === 'r');
     if (v === null && e.target.value.trim() !== '') {
-      toast(f === 'r' ? 'Reps need to be a whole number.' : 'Enter the weight as a number, like 72.5.');
+      toast(f === 'r' ? (timed(i) ? 'Enter the time in seconds, or like 1:30.' : 'Reps need to be a whole number.') : 'Enter the weight as a number, like 72.5.');
     } else {
       s[f] = f === 'w' ? toKg(v, unit) : v;
       // Carry the change to the sets still to do, if they had the same number.
@@ -97,12 +98,16 @@ function editor(el, w, render) {
       const p = w.items[i].sets.at(-1); w.items[i].sets.push({ w: p?.w ?? null, r: p?.r ?? null, done: false, warm: false }); saveWorkout(w); render();
     } else if (act === 'dropset') {
       const s = w.items[i].sets.at(-1);
-      if (s.done && !await confirmBox('Remove this set?', `${setText(s, unit)} is ticked as done.`, 'Remove set', 'danger')) return;
+      if (s.done && !await confirmBox('Remove this set?', `${setText(s, unit, timed(i))} is ticked as done.`, 'Remove set', 'danger')) return;
       w.items[i].sets.pop(); saveWorkout(w); render();
     } else if (act === 'item') {
       const ex = S.ex.get(w.items[i].ex);
-      const v = await choose({ title: ex?.name || 'Deleted exercise', options: [...(ex ? [{ value: 'progress', label: 'See progress' }, { value: 'edit', label: 'Change the muscles it works' }] : []), { value: 'remove', label: 'Remove from this workout', kind: 'plain danger' }] });
+      const v = await choose({ title: ex?.name || 'Deleted exercise', options: [...(ex ? [{ value: 'progress', label: 'See progress' }, { value: 'timed', label: ex.timed ? 'Count reps instead of time' : 'Count time instead of reps' }, { value: 'edit', label: 'Change the muscles it works' }] : []), { value: 'remove', label: 'Remove from this workout', kind: 'plain danger' }] });
       if (v === 'progress') location.hash = '#progress/' + ex.id;
+      if (v === 'timed') {
+        saveExercise({ id: ex.id, name: ex.name, p: ex.p, s: ex.s, equip: ex.equip, custom: !!ex.custom, timed: !ex.timed }); render();
+        toast(ex.timed ? 'Now counted in reps. Times you already logged show as reps.' : 'Now counted in time. Reps you already logged show as seconds.');
+      }
       if (v === 'edit') location.hash = '#exercise/' + ex.id;
       if (v === 'remove') {
         const n = w.items[i].sets.filter(s => s.done).length;
@@ -167,10 +172,11 @@ export function exercise(el, [id, target = 'active', name = '']) {
   el.innerHTML = `<button class="back" data-do="back">${icon.back}Back</button><h1>${fresh ? 'New exercise' : esc(e.name)}</h1><form novalidate>
     ${e.custom ? `<label class="field"><span>Name</span><input name="name" value="${esc(e.name)}" maxlength="60" autocomplete="off"></label>` : ''}
     <label class="field"><span>Main muscle<small>Each set counts as 1</small></span><select name="p"><option value="">Choose a muscle</option>${Object.entries(MUSCLES).map(([m, n]) => `<option value="${m}" ${m === e.p ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <fieldset><legend>Measure each set by</legend><div class="seg">${[['', 'Reps'], ['1', 'Time']].map(([v, n]) => `<label><input type="radio" name="timed" value="${v}" ${!!v === !!e.timed ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
     <fieldset><legend>Helper muscles<small>Each set counts as 0.5</small></legend><div class="checks">${Object.entries(MUSCLES).map(([m, n]) => `<label><input type="checkbox" name="s" value="${m}" ${e.s.includes(m) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
     <p class="error" role="alert"></p>
     <button class="btn main">${fresh ? 'Save and add to workout' : 'Save'}</button>
-    ${e.edited ? '<button type="button" class="btn plain" data-do="reset">Put back the original muscles</button>' : ''}
+    ${e.edited ? '<button type="button" class="btn plain" data-do="reset">Put back the original settings</button>' : ''}
     ${e.custom && !fresh && !used ? '<button type="button" class="btn plain danger" data-do="delete">Delete exercise</button>' : ''}</form>
     ${fresh ? '' : '<p class="sub hint">Changes also apply to sets you have already logged.</p>'}`;
   const form = el.querySelector('form');
@@ -180,14 +186,14 @@ export function exercise(el, [id, target = 'active', name = '']) {
     const clash = e.custom && S.exercises.some(x => x.id !== id && x.name.toLowerCase() === nm.toLowerCase());
     const err = !nm ? 'Give the exercise a name.' : clash ? 'You already have an exercise with that name.' : !p ? 'Choose the main muscle.' : '';
     form.querySelector('.error').textContent = err; if (err) return;
-    const rec = { id: fresh ? 'c-' + newId() : id, name: nm, p, s: d.getAll('s').filter(m => m !== p), equip: e.equip || 'other', custom: !!e.custom };
+    const rec = { id: fresh ? 'c-' + newId() : id, name: nm, p, s: d.getAll('s').filter(m => m !== p), equip: e.equip || 'other', custom: !!e.custom, timed: !!d.get('timed') };
     saveExercise(rec);
     if (fresh) addTo(target, rec.id); else { toast('Saved'); history.back(); }
   });
   el.addEventListener('click', async ev => {
     const act = ev.target.closest('[data-do]')?.dataset.do;
     if (act === 'back') history.back();
-    if (act === 'reset') { await removeExercise(id); toast('Original muscles are back'); history.back(); }
+    if (act === 'reset') { await removeExercise(id); toast('Original settings are back'); history.back(); }
     if (act === 'delete' && await confirmBox('Delete this exercise?', `${e.name} will be removed from your list.`, 'Delete exercise', 'danger')) { await removeExercise(id); location.hash = '#workout'; }
   });
 }

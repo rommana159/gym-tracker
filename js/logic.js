@@ -59,6 +59,18 @@ const round2 = n => Math.round(n * 100) / 100;
 export const toKg = (v, unit) => v == null ? null : unit === 'lb' ? v * KG_PER_LB : v;
 export const fromKg = (kg, unit) => kg == null ? null : round2(unit === 'lb' ? kg / KG_PER_LB : kg);
 
+// Timed exercises keep seconds in the same place other exercises keep reps (`r`), so an
+// exercise can be switched either way without losing anything already logged.
+export function parseTime(text) {
+  const t = String(text).trim(), m = /^(\d{1,3}):([0-5]\d)$/.exec(t);
+  return m ? m[1] * 60 + Number(m[2]) : parseNum(t, true);
+}
+export function timeText(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return [m ? `${m} min` : '', s || !m ? `${s} sec` : ''].filter(Boolean).join(' ');
+}
+export const clock = sec => `${Math.floor(sec / 60)}:${pad(sec % 60)}`;
+
 export function parseNum(text, whole = false) {
   const t = String(text).trim().replace(',', '.');
   if (!(whole ? /^\d{1,4}$/ : /^(\d{1,4}(\.\d*)?|\.\d+)$/).test(t)) return null;
@@ -75,13 +87,13 @@ export function lastSets(workouts, exId, current) {
   return null;
 }
 
-export function history(workouts, exId) {
+export function history(workouts, exId, timed = false) {
   const rows = [];
   for (const w of [...workouts].sort(newest).reverse()) {
     const sets = w.items.filter(i => i.ex === exId).flatMap(counted);
     if (sets.length) rows.push({ id: w.id, date: w.date, sets });
   }
-  const by = rows.some(r => r.sets.some(s => s.w > 0)) ? 'w' : 'r';
+  const by = !timed && rows.some(r => r.sets.some(s => s.w > 0)) ? 'w' : 'r';
   const other = by === 'w' ? 'r' : 'w';
   return { by, points: rows.map(({ id, date, sets }) => {
     const best = sets.reduce((a, b) => ((b[by] || 0) - (a[by] || 0) || (b[other] || 0) - (a[other] || 0)) > 0 ? b : a);
@@ -150,7 +162,8 @@ export function readBackup(text) {
     });
     const exercises = b.exercises.map(e => {
       need(isText(e.id) && isText(e.name) && MUSCLES[e.p] && Array.isArray(e.s) && e.s.every(m => MUSCLES[m]), 'exercise');
-      return { id: e.id, name: e.name, p: e.p, s: e.s, equip: isText(e.equip) ? e.equip : 'other', custom: !!e.custom };
+      return { id: e.id, name: e.name, p: e.p, s: e.s, equip: isText(e.equip) ? e.equip : 'other', custom: !!e.custom,
+        ...(typeof e.timed === 'boolean' ? { timed: e.timed } : {}) };
     });
     need(['kg', 'lb'].includes(b.settings.unit), 'unit');
     const targets = {};
@@ -159,10 +172,11 @@ export function readBackup(text) {
   } catch { return { error: 'This backup is damaged, so nothing was changed.' }; }
 }
 
-export function ticks(min, max) {
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600];
+export function ticks(min, max, timed = false) {
   if (min === max) { min = Math.max(0, min - 5); max += 5; }
   const raw = (max - min) / 3, mag = 10 ** Math.floor(Math.log10(raw));
-  const step = Math.max(1, [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw));
+  const step = timed ? TIME_STEPS.find(k => k >= raw) || 3600 : Math.max(1, [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw));
   const out = [];
   for (let v = Math.floor(min / step) * step; v < max + step; v += step) { out.push(round2(v)); if (v >= max) break; }
   return out;
