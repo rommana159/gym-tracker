@@ -7,7 +7,7 @@ import { settings } from './settings.js';
 
 const VIEWS = { muscles, muscle, workout, add: picker, exercise, progress, settings };
 const TAB = { muscles: 'muscles', muscle: 'muscles', settings: 'muscles', workout: 'workout', add: 'workout', exercise: 'workout', progress: 'progress' };
-let day = dayKey(), shownHash = null;
+let day = dayKey(), shownHash = null, worker = null;
 
 function render() {
   const [name, ...args] = location.hash.slice(1).split('/').map(decodeURIComponent);
@@ -32,6 +32,7 @@ function focusKey(f) {
 addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { document.activeElement?.blur(); return; } // saves a number still being typed
+  worker?.update().catch(() => {}); // phones keep apps open for days, so look for a new version on return
   if (day !== dayKey() && !document.querySelector('dialog')) render();
 });
 
@@ -39,4 +40,14 @@ try { await load(); render(); } catch (e) {
   console.error(e);
   document.querySelector('main').innerHTML = '<div class="view"><h1>Your workouts can\'t be opened</h1><p>The browser is blocking storage on this phone. If you are in a private window, open the app in a normal one.</p></div>';
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker; let had = !!sw.controller;
+  sw.register('sw.js').then(r => { worker = r; }).catch(console.error);
+  // A new version has taken over: show it, but never while something is being typed or filled in.
+  // On a first visit the first change is only the offline copy starting up, so nothing needs showing.
+  const busy = () => document.querySelector('dialog') || document.activeElement?.matches('input,select') || /^#(add|exercise)/.test(location.hash);
+  sw.addEventListener('controllerchange', () => {
+    if (!had) { had = true; return; }
+    const t = setInterval(() => { if (!busy()) { clearInterval(t); location.reload(); } }, 500);
+  });
+}

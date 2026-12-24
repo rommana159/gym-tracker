@@ -1,4 +1,4 @@
-import { S, saveSettings, ownExercises, restore } from './state.js';
+import { S, VERSION, saveSettings, ownExercises, restore } from './state.js';
 import { MUSCLES, targetOf, makeBackup, readBackup, dayKey } from './logic.js';
 import { stepper, step } from './muscles.js';
 import { backLink, toast, plural, listDate, shortDate, confirmBox, choose } from './ui.js';
@@ -54,7 +54,7 @@ export function settings(el, _, render) {
     <button class="btn plain" data-do="backup">Back up</button><label class="btn plain">Restore from a backup<input type="file" class="hide" accept=".json,application/json"></label>
     <h2>Targets, sets in 7 days</h2><p class="sub">Set one to 0 to hide that muscle from the list.</p>
     <ul class="rows">${Object.entries(MUSCLES).map(([m, n]) => `<li class="line"><span>${n}</span>${stepper(m, targetOf(targets, m))}</li>`).join('')}</ul>
-    <p class="sub hint">Exercise list: free-exercise-db. Body drawing: react-native-body-highlighter. <a href="licenses.txt">Licences</a></p>`;
+    <p class="sub hint">Exercise list: free-exercise-db. Body drawing: react-native-body-highlighter. <a href="licenses.txt">Licences</a></p><p class="sub hint">Version ${VERSION}</p>`;
   el.addEventListener('change', async e => {
     if (e.target.name === 'unit') { saveSettings({ unit: e.target.value }); }
     if (e.target.type === 'file' && e.target.files[0]) { await restoreFrom(e.target.files[0]); render(); }
