@@ -1,6 +1,6 @@
 // Keeps a full copy of the app on the phone so it opens without signal.
 // Raise VERSION here and in js/state.js whenever any file in app/ changes, or phones keep the old copy.
-const VERSION = 'gym-5';
+const VERSION = 'gym-6';
 const FILES = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'licenses.txt',
   ...['app', 'state', 'db', 'logic', 'ui', 'body', 'body-data', 'exercises', 'muscles', 'workout', 'progress', 'settings'].map(f => `js/${f}.js`),
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-180.png'];

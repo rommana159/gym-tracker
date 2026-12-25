@@ -1,13 +1,14 @@
 // Rules of the app. No page or storage access here, so all of it can be tested with Node.
 
+// `glutes` meant both glutes before version 6. It stays as glute max so saved workouts and targets still fit.
 export const MUSCLES = {
   chest: 'Chest', frontdelts: 'Front delts', sidedelts: 'Side delts', reardelts: 'Rear delts',
   biceps: 'Biceps', triceps: 'Triceps', forearms: 'Forearms', traps: 'Traps', upperback: 'Upper back',
-  lats: 'Lats', lowerback: 'Lower back', core: 'Core', glutes: 'Glutes', quads: 'Quads',
+  lats: 'Lats', lowerback: 'Lower back', core: 'Core', glutes: 'Glute max', glutemed: 'Glute med', quads: 'Quads',
   hamstrings: 'Hamstrings', calves: 'Calves', adductors: 'Adductors',
 };
 const IDS = Object.keys(MUSCLES);
-const LOW = ['forearms', 'traps', 'lowerback', 'adductors'];
+const LOW = ['forearms', 'traps', 'lowerback', 'adductors', 'glutemed'];
 export const HELPER = 0.5;
 
 export const targetOf = (targets, m) => targets?.[m] ?? (LOW.includes(m) ? 5 : 10);
@@ -107,11 +108,12 @@ export function history(workouts, exId, timed = false) {
   }) };
 }
 
+const called = m => MUSCLES[m] + (m.startsWith('glute') ? ' glutes' : ''); // so "glutes" finds both parts
 const squash = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
 export function search(list, q) {
   const words = squash(q).split(' ').filter(Boolean);
   const score = e => {
-    const name = squash(e.name), all = `${name} ${squash(mains(e).map(m => MUSCLES[m]).join(' '))} ${e.equip || ''}`;
+    const name = squash(e.name), all = `${name} ${squash(mains(e).map(called).join(' '))} ${e.equip || ''}`;
     if (!words.every(x => all.includes(x))) return -1;
     return (e.custom ? 40 : e.common ? 30 : 0) + (words.every(x => name.includes(x)) ? 10 : 0)
       + (words.length && name.startsWith(words[0]) ? 5 : 0) - name.length / 100;

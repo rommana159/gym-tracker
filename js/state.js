@@ -3,7 +3,7 @@ import { EXERCISES } from './exercises.js';
 import { dayKey, lastSets } from './logic.js';
 import { toast } from './ui.js';
 
-export const VERSION = 5; // keep in step with sw.js
+export const VERSION = 6; // keep in step with sw.js
 export const S = { workouts: [], exercises: [], ex: new Map(), settings: { id: 'main', unit: 'kg', targets: {}, lastBackup: null } };
 let own = []; // exercises you added, plus changes you made to built-in ones
 
