@@ -20,6 +20,13 @@ export const addDays = (key, n) => { const d = keyDate(key); d.setDate(d.getDate
 const inWindow = (w, today) => w.date <= today && w.date >= addDays(today, -6);
 
 export const counted = item => item.sets.filter(s => s.done && !s.warm);
+// An exercise has one or more main muscles (`p`, then any others in `also`) and helpers (`s`).
+export const mains = e => [...new Set([e.p, ...(e.also || [])])];
+// Every muscle an exercise works, with how much of a set it gets. A main muscle is never also a helper.
+export function shares(e) {
+  const main = mains(e);
+  return [...main.map(m => [m, 1]), ...e.s.filter(m => !main.includes(m)).map(m => [m, HELPER])];
+}
 const newest = (a, b) => b.date.localeCompare(a.date) || b.start - a.start;
 
 export function countSets(workouts, exMap, today) {
@@ -27,8 +34,7 @@ export function countSets(workouts, exMap, today) {
   for (const w of workouts) if (inWindow(w, today)) for (const it of w.items) {
     const e = exMap.get(it.ex); if (!e) continue;
     const c = counted(it).length;
-    n[e.p] += c;
-    for (const m of e.s) n[m] += c * HELPER;
+    for (const [m, k] of shares(e)) n[m] += c * k;
   }
   return n;
 }
@@ -37,7 +43,7 @@ export function contributions(workouts, exMap, muscle, today) {
   const by = new Map();
   for (const w of workouts) if (inWindow(w, today)) for (const it of w.items) {
     const e = exMap.get(it.ex); if (!e) continue;
-    const k = e.p === muscle ? 1 : e.s.includes(muscle) ? HELPER : 0, c = counted(it).length;
+    const k = shares(e).find(x => x[0] === muscle)?.[1], c = counted(it).length;
     if (!k || !c) continue;
     const r = by.get(it.ex) || { ex: it.ex, sets: 0, credit: 0 };
     r.sets += c; r.credit += c * k; by.set(it.ex, r);
@@ -105,7 +111,7 @@ const squash = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
 export function search(list, q) {
   const words = squash(q).split(' ').filter(Boolean);
   const score = e => {
-    const name = squash(e.name), all = `${name} ${squash(MUSCLES[e.p])} ${e.equip || ''}`;
+    const name = squash(e.name), all = `${name} ${squash(mains(e).map(m => MUSCLES[m]).join(' '))} ${e.equip || ''}`;
     if (!words.every(x => all.includes(x))) return -1;
     return (e.custom ? 40 : e.common ? 30 : 0) + (words.every(x => name.includes(x)) ? 10 : 0)
       + (words.length && name.startsWith(words[0]) ? 5 : 0) - name.length / 100;
@@ -122,7 +128,7 @@ export function useCounts(workouts) {
 export function suggest(list, workouts, muscle, max = 6) {
   const used = useCounts(workouts);
   const rank = e => (used.get(e.id) || 0) * 10 + (e.custom ? 2 : e.common ? 1 : 0);
-  return list.filter(e => e.p === muscle && rank(e) > 0).sort((a, b) => rank(b) - rank(a)).slice(0, max);
+  return list.filter(e => mains(e).includes(muscle) && rank(e) > 0).sort((a, b) => rank(b) - rank(a)).slice(0, max);
 }
 
 export const cleanWorkout = w => ({ ...w, items: w.items.map(i => ({ ...i, sets: i.sets.filter(s => s.done) })).filter(i => i.sets.length) });
@@ -161,8 +167,9 @@ export function readBackup(text) {
       }) };
     });
     const exercises = b.exercises.map(e => {
-      need(isText(e.id) && isText(e.name) && MUSCLES[e.p] && Array.isArray(e.s) && e.s.every(m => MUSCLES[m]), 'exercise');
-      return { id: e.id, name: e.name, p: e.p, s: e.s, equip: isText(e.equip) ? e.equip : 'other', custom: !!e.custom,
+      need(isText(e.id) && isText(e.name) && MUSCLES[e.p] && Array.isArray(e.s) && e.s.every(m => MUSCLES[m])
+        && (e.also === undefined || (Array.isArray(e.also) && e.also.every(m => MUSCLES[m]))), 'exercise');
+      return { id: e.id, name: e.name, p: e.p, ...(e.also ? { also: e.also } : {}), s: e.s, equip: isText(e.equip) ? e.equip : 'other', custom: !!e.custom,
         ...(typeof e.timed === 'boolean' ? { timed: e.timed } : {}) };
     });
     need(['kg', 'lb'].includes(b.settings.unit), 'unit');

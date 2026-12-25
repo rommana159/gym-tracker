@@ -1,5 +1,5 @@
 import { S, active, byId, startWorkout, addItem, saveWorkout, deleteWorkout, saveExercise, removeExercise, newId } from './state.js';
-import { MUSCLES, HELPER, countSets, needs, lastSets, counted, cleanWorkout, parseNum, parseTime, toKg, fromKg, search, dayKey } from './logic.js';
+import { MUSCLES, mains, shares, countSets, needs, lastSets, counted, cleanWorkout, parseNum, parseTime, toKg, fromKg, search, dayKey } from './logic.js';
 import { esc, longDate, listDate, setText, plural, icon, backLink, toast, choose, confirmBox } from './ui.js';
 
 const names = w => w.items.map(i => S.ex.get(i.ex)?.name || 'Deleted exercise');
@@ -44,7 +44,7 @@ function editor(el, w, render) {
   const item = (it, i) => {
     const e = S.ex.get(it.ex), last = lastSets(S.workouts, it.ex, w);
     return `<section class="ex"><header><div><h2>${esc(e?.name || 'Deleted exercise')}</h2>
-      <p class="sub">${last ? `Last time: ${setText(last.sets[0], unit, timed(i))}, ${plural(last.sets.length, 'set')}` : e ? `Works ${[e.p, ...e.s].map(m => MUSCLES[m].toLowerCase()).join(', ')}` : ''}</p></div>
+      <p class="sub">${last ? `Last time: ${setText(last.sets[0], unit, timed(i))}, ${plural(last.sets.length, 'set')}` : e ? `Works ${shares(e).map(([m]) => MUSCLES[m].toLowerCase()).join(', ')}` : ''}</p></div>
       <button class="dots" data-do="item" data-i="${i}" aria-label="Options for ${esc(e?.name || 'exercise')}">${icon.more}</button></header>
       ${it.sets.map((s, k) => setRow(i, k, s, it.sets)).join('')}
       <div class="links"><button class="link" data-do="addset" data-i="${i}">Add set</button>${it.sets.length > 1 ? `<button class="link quiet" data-do="dropset" data-i="${i}">Remove last set</button>` : ''}</div></section>`;
@@ -59,7 +59,7 @@ function editor(el, w, render) {
     <button class="btn plain danger" data-do="delete">Delete workout</button>`;
   const sum = () => {
     const n = {};
-    for (const it of w.items) { const e = S.ex.get(it.ex), c = counted(it).length; if (e && c) { n[e.p] = (n[e.p] || 0) + c; for (const m of e.s) n[m] = (n[m] || 0) + c * HELPER; } }
+    for (const it of w.items) { const e = S.ex.get(it.ex), c = counted(it).length; if (e && c) for (const [m, k] of shares(e)) n[m] = (n[m] || 0) + c * k; }
     const t = Object.entries(n).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${MUSCLES[m]} ${v}`).join(', ');
     el.querySelector('[data-sum]').innerHTML = `<b>${live ? 'Counted so far' : 'Sets counted'}</b><p>${t || 'Tick a set when you finish it.'}</p>`;
   };
@@ -105,7 +105,7 @@ function editor(el, w, render) {
       const v = await choose({ title: ex?.name || 'Deleted exercise', options: [...(ex ? [{ value: 'progress', label: 'See progress' }, { value: 'timed', label: ex.timed ? 'Count reps instead of time' : 'Count time instead of reps' }, { value: 'edit', label: 'Change the muscles it works' }] : []), { value: 'remove', label: 'Remove from this workout', kind: 'plain danger' }] });
       if (v === 'progress') location.hash = '#progress/' + ex.id;
       if (v === 'timed') {
-        saveExercise({ id: ex.id, name: ex.name, p: ex.p, s: ex.s, equip: ex.equip, custom: !!ex.custom, timed: !ex.timed }); render();
+        saveExercise({ id: ex.id, name: ex.name, p: ex.p, also: mains(ex).slice(1), s: ex.s, equip: ex.equip, custom: !!ex.custom, timed: !ex.timed }); render();
         toast(ex.timed ? 'Now counted in reps. Times you already logged show as reps.' : 'Now counted in time. Reps you already logged show as seconds.');
       }
       if (v === 'edit') location.hash = '#exercise/' + ex.id;
@@ -147,7 +147,7 @@ export function picker(el, [target, q = '']) {
   const draw = () => {
     const t = input.value.trim(); let r = search(S.exercises, t);
     if (!t) r = [...r].sort((a, b) => (recent.get(b.id) || '').localeCompare(recent.get(a.id) || ''));
-    list.innerHTML = r.slice(0, 40).map(e => `<li><button class="line" data-ex="${esc(e.id)}"><span>${esc(e.name)}<small>${MUSCLES[e.p]}${e.equip && e.equip !== 'other' ? ', ' + esc(e.equip) : ''}</small></span></button></li>`).join('');
+    list.innerHTML = r.slice(0, 40).map(e => `<li><button class="line" data-ex="${esc(e.id)}"><span>${esc(e.name)}<small>${mains(e).map((m, i) => i ? MUSCLES[m].toLowerCase() : MUSCLES[m]).join(', ')}${e.equip && e.equip !== 'other' ? ', ' + esc(e.equip) : ''}</small></span></button></li>`).join('');
     el.querySelector('[data-more]').textContent = !r.length ? `No exercise matches “${t}”.` : r.length > 40 ? `${r.length - 40} more. Type to narrow the list.` : '';
     const n = el.querySelector('[data-new]');
     n.textContent = t && !r.length ? `Create “${t}”` : 'Create your own exercise';
@@ -169,24 +169,34 @@ export function exercise(el, [id, target = 'active', name = '']) {
   const fresh = id === 'new', e = fresh ? { name, p: '', s: [], custom: true } : S.ex.get(id);
   if (!e) { location.replace('#workout'); return; }
   const used = !fresh && S.workouts.some(w => w.items.some(i => i.ex === id));
+  const main = e.p ? mains(e) : [];
+  const boxes = (name, on) => `<div class="checks">${Object.entries(MUSCLES).map(([m, n]) => `<label><input type="checkbox" name="${name}" value="${m}" ${on.includes(m) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
   el.innerHTML = `<button class="back" data-do="back">${icon.back}Back</button><h1>${fresh ? 'New exercise' : esc(e.name)}</h1><form novalidate>
     ${e.custom ? `<label class="field"><span>Name</span><input name="name" value="${esc(e.name)}" maxlength="60" autocomplete="off"></label>` : ''}
-    <label class="field"><span>Main muscle<small>Each set counts as 1</small></span><select name="p"><option value="">Choose a muscle</option>${Object.entries(MUSCLES).map(([m, n]) => `<option value="${m}" ${m === e.p ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <fieldset><legend>Measure each set by</legend><div class="seg">${[['', 'Reps'], ['1', 'Time']].map(([v, n]) => `<label><input type="radio" name="timed" value="${v}" ${!!v === !!e.timed ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
-    <fieldset><legend>Helper muscles<small>Each set counts as 0.5</small></legend><div class="checks">${Object.entries(MUSCLES).map(([m, n]) => `<label><input type="checkbox" name="s" value="${m}" ${e.s.includes(m) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
+    <fieldset><legend>Main muscles<small>Tick one or more. Each set counts as 1 for each.</small></legend>${boxes('p', main)}</fieldset>
+    <fieldset><legend>Helper muscles<small>Each set counts as 0.5</small></legend>${boxes('s', e.s)}</fieldset>
     <p class="error" role="alert"></p>
     <button class="btn main">${fresh ? 'Save and add to workout' : 'Save'}</button>
     ${e.edited ? '<button type="button" class="btn plain" data-do="reset">Put back the original settings</button>' : ''}
     ${e.custom && !fresh && !used ? '<button type="button" class="btn plain danger" data-do="delete">Delete exercise</button>' : ''}</form>
     ${fresh ? '' : '<p class="sub hint">Changes also apply to sets you have already logged.</p>'}`;
   const form = el.querySelector('form');
+  // A main muscle can't also be a helper. Its helper tick comes back if you change your mind.
+  const sync = b => {
+    const h = form.querySelector(`[name=s][value=${b.value}]`);
+    if (b.checked) { h.dataset.was = h.checked ? '1' : ''; h.checked = false; } else if (h.disabled) h.checked = !!h.dataset.was;
+    h.disabled = b.checked;
+  };
+  form.querySelectorAll('[name=p]:checked').forEach(sync);
+  form.addEventListener('change', ev => { if (ev.target.name === 'p') sync(ev.target); });
   form.addEventListener('submit', ev => {
     ev.preventDefault();
-    const d = new FormData(form), p = d.get('p'), nm = e.custom ? d.get('name').trim() : e.name;
+    const d = new FormData(form), [p, ...also] = d.getAll('p'), nm = e.custom ? d.get('name').trim() : e.name;
     const clash = e.custom && S.exercises.some(x => x.id !== id && x.name.toLowerCase() === nm.toLowerCase());
-    const err = !nm ? 'Give the exercise a name.' : clash ? 'You already have an exercise with that name.' : !p ? 'Choose the main muscle.' : '';
+    const err = !nm ? 'Give the exercise a name.' : clash ? 'You already have an exercise with that name.' : !p ? 'Tick at least one main muscle.' : '';
     form.querySelector('.error').textContent = err; if (err) return;
-    const rec = { id: fresh ? 'c-' + newId() : id, name: nm, p, s: d.getAll('s').filter(m => m !== p), equip: e.equip || 'other', custom: !!e.custom, timed: !!d.get('timed') };
+    const rec = { id: fresh ? 'c-' + newId() : id, name: nm, p, also, s: d.getAll('s'), equip: e.equip || 'other', custom: !!e.custom, timed: !!d.get('timed') };
     saveExercise(rec);
     if (fresh) addTo(target, rec.id); else { toast('Saved'); history.back(); }
   });
